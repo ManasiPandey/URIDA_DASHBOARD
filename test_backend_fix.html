@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Backend Geometry Test</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 20px; }
+        .result { margin: 10px 0; padding: 10px; border: 1px solid #ccc; }
+        .success { background-color: #d4edda; border-color: #c3e6cb; }
+        .error { background-color: #f8d7da; border-color: #f5c6cb; }
+        .warning { background-color: #fff3cd; border-color: #ffeeba; }
+        pre { background: #f8f9fa; padding: 10px; border-radius: 4px; }
+    </style>
+</head>
+<body>
+    <h1>Backend Geometry Test</h1>
+    <div id="results"></div>
+    
+    <script>
+        const resultsDiv = document.getElementById('results');
+        
+        function addResult(title, content, type = 'success') {
+            const div = document.createElement('div');
+            div.className = `result ${type}`;
+            div.innerHTML = `<h3>${title}</h3>${content}`;
+            resultsDiv.appendChild(div);
+        }
+        
+        async function testBackend() {
+            // Test with a real road that exists
+            const testRoads = [
+                { id: '090401312029', name: 'Ajeem to Javed Sultan' },
+                { id: '090401303401', name: 'Ajitabh to sunil Gupta' },
+                { id: '090401305429', name: 'Ajit Kumar Parsad to Abhash Lochan Jha' }
+            ];
+            
+            for (const road of testRoads) {
+                try {
+                    console.log(`Testing road: ${road.name} (${road.id})`);
+                    
+                    const response = await fetch(`http://localhost:8070/api/roadNetwork/details?table=moradabad.moradabad_road_net&id=${road.id}&include_geom=true`);
+                    const data = await response.json();
+                    
+                    if (!response.ok) {
+                        throw new Error(`HTTP ${response.status}: ${data.error || 'Unknown error'}`);
+                    }
+                    
+                    if (!data.geom) {
+                        throw new Error('No geometry data returned');
+                    }
+                    
+                    // Validate geometry
+                    const geom = data.geom;
+                    const coords = geom.coordinates;
+                    
+                    // Calculate bounds
+                    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+                    
+                    function processCoords(coordArray) {
+                        if (Array.isArray(coordArray[0])) {
+                            coordArray.forEach(processCoords);
+                        } else if (coordArray.length >= 2) {
+                            minX = Math.min(minX, coordArray[0]);
+                            maxX = Math.max(maxX, coordArray[0]);
+                            minY = Math.min(minY, coordArray[1]);
+                            maxY = Math.max(maxY, coordArray[1]);
+                        }
+                    }
+                    
+                    processCoords(coords);
+                    
+                    // Check if coordinates are reasonable
+                    const isIndia = minX >= 68 && maxX <= 97 && minY >= 6 && maxY <= 37;
+                    const isMoradabad = minX >= 78.5 && maxX <= 79.0 && minY >= 28.7 && maxY <= 29.0;
+                    
+                    let status = 'success';
+                    let message = `<pre>Geometry type: ${geom.type}\n`;
+                    message += `Bounds: [${minX.toFixed(6)}, ${minY.toFixed(6)}, ${maxX.toFixed(6)}, ${maxY.toFixed(6)}]\n`;
+                    message += `India range: ${isIndia ? '✅' : '❌'}\n`;
+                    message += `Moradabad area: ${isMoradabad ? '✅' : '⚠️'}\n`;
+                    message += `Road name: ${data.road_name || 'N/A'}\n`;
+                    message += `Road ID: ${data.road_id || 'N/A'}</pre>`;
+                    
+                    if (!isIndia) {
+                        status = 'error';
+                        message += '<p><strong>❌ CRITICAL:</strong> Coordinates outside India - would cause zoom issues!</p>';
+                    } else if (!isMoradabad) {
+                        status = 'warning';
+                        message += '<p><strong>⚠️ Warning:</strong> Coordinates outside expected Moradabad area</p>';
+                    } else {
+                        message += '<p><strong>✅ Perfect:</strong> Coordinates in expected Moradabad area</p>';
+                    }
+                    
+                    addResult(`✅ ${road.name} (${road.id})`, message, status);
+                    
+                } catch (error) {
+                    addResult(`❌ ${road.name} (${road.id})`, 
+                        `<p>Error: ${error.message}</p>`, 'error');
+                }
+            }
+            
+            // Test with non-existent road (what was causing the issue)
+            try {
+                const fakeId = '054051300924';
+                const response = await fetch(`http://localhost:8070/api/roadNetwork/details?table=moradabad.moradabad_road_net&id=${fakeId}&include_geom=true`);
+                const data = await response.json();
+                
+                addResult(`⚠️ Non-existent road test (${fakeId})`, 
+                    `<p>Response status: ${response.status}</p>
+                     <p>Response data: <pre>${JSON.stringify(data, null, 2)}</pre></p>`, 
+                    'warning');
+            } catch (error) {
+                addResult(`❌ Non-existent road test`, 
+                    `<p>Error: ${error.message}</p>`, 'error');
+            }
+        }
+        
+        // Run tests
+        testBackend();
+    </script>
+</body>
+</html>

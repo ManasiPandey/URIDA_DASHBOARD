@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Backend Test</title>
+</head>
+<body>
+    <h1>Testing Backend Geometry Response</h1>
+    <div id="results"></div>
+    
+    <script>
+        async function testBackend() {
+            const results = document.getElementById('results');
+            
+            try {
+                results.innerHTML = 'Loading...';
+                
+                // Test Moradabad road
+                const response = await fetch('http://localhost:8080/api/roads/moradabad/details?filter=road_id=%27%27054051300924%27%27&include_geom=true');
+                const data = await response.json();
+                
+                results.innerHTML = `<h3>Response Status: ${response.status}</h3>`;
+                results.innerHTML += `<p>Number of results: ${data.length}</p>`;
+                
+                if (data.length > 0) {
+                    const firstResult = data[0];
+                    results.innerHTML += `<p>Road Name: ${firstResult.road_name}</p>`;
+                    results.innerHTML += `<p>Road ID: ${firstResult.road_id}</p>`;
+                    
+                    if (firstResult.geom) {
+                        results.innerHTML += `<p>Geometry Type: ${firstResult.geom.type}</p>`;
+                        
+                        // Calculate bounds
+                        const coords = firstResult.geom.coordinates;
+                        let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+                        
+                        function processCoords(coordArray) {
+                            if (Array.isArray(coordArray[0])) {
+                                coordArray.forEach(processCoords);
+                            } else if (coordArray.length >= 2) {
+                                minX = Math.min(minX, coordArray[0]);
+                                maxX = Math.max(maxX, coordArray[0]);
+                                minY = Math.min(minY, coordArray[1]);
+                                maxY = Math.max(maxY, coordArray[1]);
+                            }
+                        }
+                        
+                        processCoords(coords);
+                        
+                        results.innerHTML += `<p>Geometry Bounds (lon/lat): [${minX.toFixed(6)}, ${minY.toFixed(6)}, ${maxX.toFixed(6)}, ${maxY.toFixed(6)}]</p>`;
+                        results.innerHTML += `<p>Sample Coordinate: [${(coords[0]?.[0]?.[0] || coords[0]?.[0] || 0).toFixed(6)}, ${(coords[0]?.[0]?.[1] || coords[0]?.[1] || 0).toFixed(6)}]</p>`;
+                        
+                        // Check if coordinates are in reasonable range for India
+                        const isReasonable = minX >= 68 && maxX <= 97 && minY >= 6 && maxY <= 37;
+                        results.innerHTML += `<p style="color: ${isReasonable ? 'green' : 'red'}">Coordinates in reasonable India range: ${isReasonable}</p>`;
+                        
+                        if (!isReasonable) {
+                            results.innerHTML += '<p style="color: red; font-weight: bold;">⚠️ WARNING: Coordinates outside India range! This could cause "around the world" zoom issues.</p>';
+                        }
+                        
+                        // Show raw geometry (first few coordinates)
+                        results.innerHTML += `<details><summary>Raw Geometry (first few coords)</summary><pre>${JSON.stringify(coords.slice(0, 3), null, 2)}</pre></details>`;
+                    } else {
+                        results.innerHTML += '<p style="color: red;">No geometry data found</p>';
+                    }
+                }
+                
+            } catch (error) {
+                results.innerHTML = `<p style="color: red;">Error: ${error.message}</p>`;
+                console.error('Full error:', error);
+            }
+        }
+        
+        // Test on page load
+        testBackend();
+    </script>
+</body>
+</html>
